@@ -171,9 +171,10 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
   is not `default_id` (below, §4.2); an omitted field is reconstructed as the
   default. (A `u8` left at default `7` never appears on the wire.) A
   floating-point value (scalar or array element) is compared with its default
-  **by bit pattern**, not by IEEE `==`: `-0.0` is not the default `0`, and a `NaN`
-  equals only a `NaN` with identical bits — otherwise omission would lose what
-  CORELIB_PLAN §4.6 makes every float keep. There is
+  **by bit pattern**, not by IEEE `==`: `-0.0` is not the default `0` — otherwise
+  omission would lose the sign CORELIB_PLAN §4.6 makes it keep. `NaN` is one value
+  there, whatever its bits; a schema `default` is always finite, so a `NaN` differs from
+  every default and is written. There is
   **no dense mode** — so every message value has exactly **one** canonical
   encoding. (The same principle reaches the byte level: every varint is emitted in
   its minimal form, and a decoder accepts-and-normalizes a non-minimal one —

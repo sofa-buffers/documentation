@@ -338,15 +338,26 @@ Normative rules:
   8 for `fp32` / `fp64` is malformed (§5.2), and a decoder **MUST** reject it **when the
   `fixlen_word` is read** — before consuming or waiting for payload bytes (§5.2).
 * **Reserved subtypes are `INVALID`.** A decoder **MUST** reject `0x4`–`0x7` (§5.2).
-* **Floats round-trip bit-for-bit.** Payloads are raw IEEE-754 little-endian bytes, so
-  `±0`, `±inf` and every `NaN` survive exactly. The corelib never inspects or normalizes
-  a float payload. An `fp32` **signaling** NaN **MUST NOT** be quieted — see §6.5, which
-  is normative for languages whose only float type is a double.
+* **Floats round-trip bit-for-bit, except `NaN`.** Payloads are raw IEEE-754
+  little-endian bytes, so every finite value, `±0` and `±inf` survive exactly.
+* **`NaN` is one value with one encoding.** An encoder **MUST** write every `NaN`,
+  whatever its sign, kind (quiet or signaling) or payload, as the canonical one:
+
+  | subtype | canonical `NaN` | bytes on the wire |
+  |---|---|---|
+  | `fp32` | `0x7FC00000` | `00 00 C0 7F` |
+  | `fp64` | `0x7FF8000000000000` | `00 00 00 00 00 00 F8 7F` |
+
+  A decoder **MUST** accept every `NaN` pattern and deliver a `NaN`. A non-canonical one
+  is **not** `INVALID` (§5.2), it is normalized away on re-encode — the same bargain
+  §4.1.2 strikes for a non-minimal varint. The rule applies to each element of a fixlen
+  array too (§4.8). See §6.5 for where a port applies it.
 * **Strings carry no terminator.** Callers needing one append it themselves.
 * **Skipping** consumes exactly `length` payload bytes.
 
-*Testing note:* JSON cannot represent `NaN`, so the shared vectors omit it; conformance
-tests compare floats by **bit pattern**, never `==` — since `NaN != NaN`.
+*Testing note:* JSON cannot represent `NaN`, so the shared vectors omit it. Conformance
+tests compare floats by **bit pattern**, never `==`, which cannot tell `-0.0` from `0.0`;
+a decoded `NaN` is only checked to be a `NaN`.
 
 ### 4.7 Array of Unsigned / Signed Integers (types `0b011` / `0b100`)
 
@@ -856,7 +867,7 @@ pull-parser, a cursor, a `next()` — and any route that reaches a value through
   fields and already exist at decode time. Writing straight into a member the caller owns
   needs no storage of its own, which is what makes §6.6 reachable at all. A surface that hands back values it materialized has to build them somewhere.
 * **Every additional surface is a second implementation of every rule in this document.**
-  §6.5 already names the recurring defect: a guard added to one surface but not another. The
+  The recurring defect is a guard added to one surface but not another. The
   same divergence has appeared in chunk handling, in UTF-8 validation and in skip behaviour,
   and each time it was invisible to the shared vectors, which exercise whichever surface the
   driver happened to pick.
@@ -1537,64 +1548,43 @@ shipped default, so every implementation agrees that an invalid-UTF-8 `string` i
 A deployment that needs maximum throughput and controls both ends may switch it off;
 cross-implementation interop requires it on.
 
-### 6.5 Float Bit-Exactness: the fp32 signaling-NaN hazard (normative)
+### 6.5 Writing the canonical NaN (normative)
 
-§4.6 requires every float — `NaN` included — to round-trip **bit-for-bit**. For `fp64` this
-is free: a native 64-bit double holds all 64 bits verbatim. **`fp32` carries a
-representation hazard**, and this section makes the guard against it normative.
+§4.6 gives `NaN` a single encoding. This section states where a port applies it and how
+it is tested.
 
-**The hazard.** IEEE-754 distinguishes two kinds of `NaN` by the most-significant mantissa
-bit (the *quiet* bit): quiet has it set, signaling has it clear with a non-zero payload.
-Widening `fp32` to a wider float is **not** bit-preserving for a signaling NaN — the IEEE
-widening **sets the quiet bit**:
+**Why the encoder has to check.** The bits of an ordinary `NaN` differ between languages
+and CPUs. `0.0 / 0.0` has the sign bit set on x86 (`0xFFF8…`) but not on ARM, and the
+`NaN` constants of Go and C# are not the canonical pattern. A language whose only float
+type is a double changes the bits of some `fp32` `NaN`s by widening them, and a JavaScript
+engine may change them on any store. Copying the bits would give one value many encodings.
 
-```
-fp32 sNaN   0x7F80_0001   ── widen to double ──▶   qNaN   0x7FC0_0001
-                    ▲ quiet bit 0 (signaling)               ▲ quiet bit 1 (quiet)
-```
+**Encode.**
 
-The payload is destroyed **the instant the value passes through the wider float**, and no
-later code can recover it. A decoder that carries an `fp32` to the consumer or to its own
-re-encode as a widened double loses the sNaN and changes the wire bytes — a §4.6 violation.
+* The check covers **every** `fp32` and `fp64` position: a scalar (§4.6) and each element
+  of a fixlen array (§4.8). An array **MAY** still be copied as a block once the block is
+  known to hold no `NaN`.
+* It is the corelib's duty, in the float write operations of §6.0. Generated code does
+  not repeat it.
+* It **SHOULD** test the bits as an integer rather than compare the float with itself: a
+  compiler option such as `-ffast-math` removes `v != v`.
 
-**Who must act:**
+**Decode.** A decoder checks nothing. It **MUST** deliver a `NaN` for every `NaN` pattern,
+and which one is up to the target: the received bits, or the platform's own `NaN`. A
+port therefore needs no raw-bits channel beside the value.
 
-| target | obligation |
-|---|---|
-| **native `fp32` type** (Rust `f32`, C, C++, Go, Java, C#, Zig `float`) | **nothing to do.** The natural implementation keeps the payload in that type end-to-end — a 4-byte load/store, no `fp64` in the round-trip path — so an sNaN round-trips on its own. Just do not *gratuitously* widen to double and back. |
-| **double-only** (JavaScript/TypeScript, Python, Dart, Lua default build, and any language whose sole float is a double or that materializes `fp32` by widening) | **MUST** provide a raw-wire-bytes path (below) |
+**Testing (normative).** The shared vectors carry no `NaN` (§4.6), so this is an
+**implementation-level** suite. At a scalar **and** an array position, for `fp32` **and**
+`fp64`:
 
-**Requirement (normative).** The §4.6 outcome is universal: for **every** implementation,
-decode → re-encode of any `fp32` payload (signaling NaN included) **MUST** reproduce the
-exact 4 wire bytes, at **every** `fp32` position — a **scalar** `fp32` (§4.6) **and** each
-element of an **`fp32` array** (§4.8). What differs is only *how* a target meets it.
+* encoding a quiet, a signaling and a negative `NaN`, and one with a payload, writes the
+  canonical bytes each time;
+* decoding each of those patterns succeeds and delivers a `NaN`;
+* `±0`, `±inf`, the smallest subnormal and the largest finite value, next to a `NaN` in the
+  same array, keep their exact bits.
 
-Double-only targets:
-
-* **MUST** provide a **raw-wire-bytes** path for bit-exact consumers (transcode,
-  round-trip, any re-encode) that re-emits those bytes **verbatim**;
-* **MUST NOT** re-encode an `fp32` from the widened value;
-* **MAY** keep the convenience **value** handed to a value consumer a widened double — it
-  only needs to know the value is `NaN`.
-
-**This holds wherever an `fp32` reaches the caller** — the visitor is the only decode
-surface (§5.3.1), so there is one place to get it right, and a port that guards its
-round-trip path but not its value path is the defect class this section exists to prevent.
-
-`fp64` never needs the raw path in any language.
-
-**How (double-only targets).** Deliver the `fp32` payload the way a `string`/`blob` payload
-is delivered — raw little-endian wire bytes copied into the caller's storage, or a 32-bit
-bits accessor — *alongside* the convenience value, and re-encode by writing those bytes directly (never
-`setFloat32` or reinterpret-from-double). Gate the raw channel as opt-in if per-element
-raw delivery would burden value-only array decoding.
-
-**Testing (normative).** Because JSON vectors cannot represent `NaN` (§4.6, §7.1), this is
-verified by an **implementation-level** suite, not the shared vectors: assert that a
-signaling, a quiet and a negative `fp32` NaN each round-trip **bit-for-bit** at both a
-scalar and an array position, across decode → re-encode **and** any materialized walk, on
-**every** decode surface. The SofaBuffers differential harness (Crucible) additionally
-checks that all language drivers agree bit-for-bit on every `fp32` NaN.
+A target that cannot construct one of these `NaN`s as a value feeds it in through the
+decoder instead: decode → re-encode **MUST** write the canonical bytes.
 
 ### 6.6 Memory: the codec allocates no payload storage (normative)
 
@@ -1954,7 +1944,8 @@ it denotes and re-encode canonically, never `INVALID`:
 
 * a non-minimal varint (§4.1.2) at a field header, a `fixlen_word`, and an element count;
 * a **sequence-end header whose id is non-zero but within `ID_MAX`** (§4.9), which **MUST**
-  decode as an ordinary sequence end and re-encode as `0x07`.
+  decode as an ordinary sequence end and re-encode as `0x07`;
+* a **non-canonical `NaN`** (§4.6), scalar and array element, `fp32` and `fp64`.
 
 These are the cases where a decoder is *stricter* than the format allows — the mirror of
 item 5, and the ones a majority-vote conformance check cannot catch, since implementations
@@ -2583,10 +2574,9 @@ A new `corelib-<lang>` is conformant when:
       silent `U+FFFD`/lossy), skipped fields never validated, `utf8_valid` exposed where
       codegen materializes byte-container strings, chunk boundaries never change the
       outcome, and conformance tests run with the check ON.
-- [ ] **`fp32` bit-exactness (§6.5)** — a signaling, quiet and negative `fp32` NaN each
-      round-trips bit-for-bit at a scalar **and** an array position, on **every** decode
-      surface. Native-`fp32` targets get this for free; double-only targets provide the raw
-      wire-bytes path and never re-encode from the widened value.
+- [ ] **Canonical `NaN` (§4.6, §6.5)** — every `NaN` is written as `0x7FC00000` /
+      `0x7FF8000000000000` at a scalar **and** an array position, every `NaN` pattern is
+      accepted on decode, and all other floats keep their exact bits.
 
 **Testing and repository**
 
