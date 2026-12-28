@@ -657,6 +657,35 @@ one that does.
 Deliberately left for later (cheap to add): deep `default`-value validation for
 composite-element arrays (currently a generic array bounded by `count`).
 
+### 6.1 Names (normative)
+
+Three rules bind every name a schema declares: messages, `$defs` entries, fields,
+union options, enum constants and bitfield flags. A generator **MUST** refuse a
+schema that breaks one, whatever its target language.
+
+1. **Shape.** A name matches `^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$`: ASCII letters
+   and digits, starting with a letter, with single underscores between them. There is
+   no `__` and no trailing `_`.
+2. **Distinct within a scope.** Two names of one scope **MUST** differ in more than
+   case and underscores: lower-cased and with every `_` removed, they are still
+   different. `foo_bar` and `fooBar` cannot be siblings, nor can `x` and `X`. A
+   payload, a struct, a union's options, an enum's constants and a bitfield's flags
+   are one scope each. The same name in two different scopes is allowed.
+3. **One top-level scope.** Messages and the entries of every `$defs` category share
+   a single scope, so rule 2 holds between a message `Point` and a struct `point`. It
+   spans every file of the schema, imported definitions included. Reaching the same
+   definition twice, or repeating an identical one under the same name and in the same
+   category, declares one type and is not a clash.
+
+The rules exist because targets spell names by their own conventions, and `foo_bar`
+and `fooBar` both become `FooBar`. With them, every valid schema generates for every
+target without two identifiers colliding, on case-insensitive file systems too. A
+name that is a reserved word in some target language is still valid: escaping it is
+the generator's job.
+
+Names never appear on the wire, where a field is identified by its id alone, so these
+rules restrict schemas, not messages. A decoder has nothing to check.
+
 ---
 
 ## 7. Decode outcomes — what generated code must do
