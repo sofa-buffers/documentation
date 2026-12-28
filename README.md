@@ -148,7 +148,7 @@ This data was used to keep the overhead for frequently used types as low as poss
 
 * The **Fixlen length information** is followed by the payload data corresponding to the specified length.
 * For IEEE754 types, the endianness must be converted correctly to **Little Endian** depending on the system.
-* IEEE754 values are stored as their raw little-endian bytes, so every value — including ±0, ±inf, and NaN — round-trips bit-for-bit.
+* IEEE754 values are stored as their raw little-endian bytes, so every value, including ±0 and ±inf, round-trips bit-for-bit. NaN has a single encoding: `0x7FC00000` (`fp32`) and `0x7FF8000000000000` (`fp64`).
 
 ### Array of ...
 
