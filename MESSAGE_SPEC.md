@@ -664,9 +664,11 @@ elements are `string`, `blob`, `struct`, `union` or `array` (§5) **MUST NOT** c
 does. Its default is always the empty array. The application sets such elements after
 construction. Arrays in the compact and fixlen forms (§3) are not affected.
 
-*(Rationale: such a default would be a list of strings, records or nested lists, which
-every target would have to build at construction and compare element by element on every
-encode. Refusing it is better than dropping the value silently.)*
+*(Rationale: it keeps the heap-less targets small. Such a default would have to be held
+as constant data, seeded into every new message, and compared element by element on
+encode, and a decoder would have to tell "seed the default" from "clear for the elements
+that arrive". A `struct` or `union` element has no notation for a default either.
+Refusing the key is better than dropping its value silently.)*
 
 ---
 
