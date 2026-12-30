@@ -61,7 +61,7 @@ A union holding any **other** option is the exception: that option is written ev
 
 Arrays are where absence still carries meaning, so two rules protect them:
 
-* An **explicitly empty** array is written out, because "empty" and "absent" are different values whenever the schema declares a non-empty default.
+* An **explicitly empty** array is written out, because "empty" and "absent" are different values whenever the schema declares a non-empty default. Only arrays of numbers, booleans, enums and bitfields can declare one; an array of strings, blobs, structs, unions or arrays always defaults to empty.
 * The **last** element is always written, even when it equals the default — it is what tells the decoder how long the array is. So `["a", ""]` and `["a"]` stay distinguishable. Elements before it may be skipped: `["a", "", "c"]` leaves a gap at index 1.
 
 The exact rules are [`MESSAGE_SPEC.md`](MESSAGE_SPEC.md) §2.

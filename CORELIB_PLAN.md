@@ -1001,7 +1001,6 @@ schema, so generated code decides it at generation time:
 | `struct` / `union` field, including a union's `default_id` option | `end` |
 | array field (the wrapper), including a union's `default_id` option | `end` |
 | wrapper-array **element** (`struct`/`union`/nested row) | `end_keep` |
-| array field already known to differ from a **non-empty** declared `default` | `end_keep` |
 | union **option** other than `default_id` (`struct`/`union`/wrapper array) | `end_keep` |
 
 Only the held option of a union is ever written (MESSAGE_SPEC §4.2), and whether an option

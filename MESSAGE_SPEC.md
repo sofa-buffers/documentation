@@ -187,7 +187,8 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
   equals the field's declared `default`**: for a `struct`, the value whose every
   child equals its own declared default; for a `union`, `default_id` held at that
   option's default (§4.2); for an array, the declared `default` (the empty
-  collection when none is declared), compared element-wise — `count` is a capacity,
+  collection when none is declared, as always for the wrapper form, §6), compared
+  element-wise — `count` is a capacity,
   not a length, so nothing is padded to it (§3). Absence reconstructs exactly this
   default (init rule above), so the omission is value-preserving by construction —
   and it is the same test §3 applies to a compact scalar array, so the two array
@@ -217,8 +218,8 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
   exempt: inside it, the per-field rule applies unchanged, so a held
   all-default `struct` option costs one empty frame whatever its size. Outside a
   held union option, a conformant encoder **never emits an empty `struct`/`union`
-  frame**; every empty frame on the wire is an *array* position or a *held union
-  option*.
+  frame**; every empty frame it writes is a wrapper array's *last element* or a *held
+  union option*.
 
   **What an empty frame denotes (normative).** A decoder **MUST** accept a
   sequence that is present but carries no child. It always means *everything
@@ -228,15 +229,14 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
   | Sequence position | A conformant encoder | *Absent* denotes | *Present but empty* denotes |
   |---|---|---|---|
   | `struct` / `union` **field** (not a held union option) | never emits the empty frame | the declared default — every child at its own default, a union at `default_id` | the **same value** — a non-canonical encoding of the omitted field, which a decoder treats as omitted |
-  | **array wrapper** field | emits it **only** where the declared `default` is non-empty, or where the array is a held union option (last row) | the declared `default`, which may be non-empty | the **empty array**, length `0` — the faithful counterpart of JSON `[]` |
+  | **array wrapper** field (not a held union option) | never emits the empty frame | the **empty array** — a wrapper array declares no `default` (§6) | the **same value** — a non-canonical encoding of the omitted field |
   | array **element**, interior (§5.1) | never emits it — the element is omitted, leaving an id gap | the element default | the **same value**, non-canonically |
   | array **element**, last (§5.1) | **MUST** emit it | *nothing* — absence shortens the array | an **all-default element that is present**; its id is what fixes the array's length (*highest present id + 1*) |
   | held union **option** that is not `default_id` (a `struct`/`union` option, or an array option in wrapper form) | **MUST** emit it | — a union without a child holds `default_id` | **that option, held, at its own default** — its id is what selects the option (§4.2, §7.4.1); for an array option, the empty array, which is its default (§4.2) |
 
-  Only the two array rows and the union-option row ever carry an empty frame from a
-  conformant encoder, and only in the **last two** rows does presence-versus-absence
-  change the decoded *value*: there the frame is load-bearing — a wrapper carries no
-  length field (§5.1), and a union carries no tag besides its child's id (§4.2) —
+  Only the **last two** rows ever carry an empty frame from a conformant encoder, and
+  only there does presence-versus-absence change the decoded *value*: the frame is
+  load-bearing — a wrapper carries no length field (§5.1), and a union carries no tag besides its child's id (§4.2) —
   which is precisely why an all-default **element** or **held option** at that
   position keeps its frame while an all-default **field** never does. Everywhere else the empty
   frame is a non-canonical spelling of the omitted field, and a re-encode
@@ -286,30 +286,33 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
 - **No presence / is-set bit** (proto3-style). The application gives the zero
   value meaning where needed — e.g. a command enum with `NONE = 0` whose handler
   does nothing.
-- **Empty ≠ absent — at the *array* level.** The wire can now carry an explicit
-  empty array and an empty sequence (CORELIB_PLAN §4.7, §4.9), so for an array
-  field: *absent* → reconstructed as the declared default (which may be non-empty,
-  e.g. `default: [3, 4]`); *explicit empty* → the empty collection, overriding that
-  default. This holds for **every** array: a declared `count` bounds how many
-  elements may be carried, it does not give the array a minimum length (§3). When
-  the field's `default` **is** the empty collection the two denote the **same
-  value**; the wire forms are interchangeable and the **canonical** one is *absent*
-  — the sequence is omitted (≠-default bullet above) — unless the array is a held
-  union option, where the explicit empty form is the canonical one (§4.2). The
-  distinction is thus observable only for a field whose declared `default` is
-  non-empty, and that is what enables a faithful JSON `[]` ↔ SofaBuffers
-  round-trip. (For a held union option, what the explicit empty form carries is not
-  the distinction from the default but the choice of the option — §4.2.)
+- **Empty ≠ absent — at the *array* level.** The wire can carry an explicit empty
+  array: a count of `0` in the compact and fixlen forms (CORELIB_PLAN §4.7, §4.8), an
+  empty sequence in the wrapper form (§4.9). For an array field, *absent* →
+  reconstructed as the declared default (which may be non-empty, e.g.
+  `default: [3, 4]`); *explicit empty* → the empty collection, overriding that
+  default. A declared `count` does not change this: it bounds how many elements may
+  be carried, it does not give the array a minimum length (§3). When the field's
+  `default` **is** the empty collection the two denote the **same value**; the wire
+  forms are interchangeable and the **canonical** one is *absent* — the field is
+  omitted (≠-default bullet above) — unless the array is a held union option, where
+  the explicit empty form is the canonical one (§4.2). The distinction is thus
+  observable only for a field whose declared `default` is non-empty, which only an
+  array in the compact or fixlen form (§3) can have (§6), and that is what enables a
+  faithful JSON `[]` ↔ SofaBuffers round-trip for it. (For a held union option, what
+  the explicit empty form carries is not the distinction from the default but the
+  choice of the option — §4.2.)
 
   At the **element** level the answer differs by position: a default-valued
   *interior* element is **indistinguishable from an absent one** (both reconstruct
   to the element default), so omitting element 1 of `["a", "", "c"]` is lossless —
   while the **last** element is always written (§5.1), so an array's length
   round-trips exactly and `["a", ""]`, `["a"]` and `[]` are three distinct
-  encodings of three distinct values. Those two positions — an array wrapper whose
-  declared `default` is non-empty, and a wrapper array's last element — together
-  with a held union option that is not `default_id` (§4.2) are the **only** ones
-  where present-but-empty and absent differ at all (table above).
+  encodings of three distinct values. A wrapper array's last element and a held
+  union option that is not `default_id` (§4.2) are the **only** positions where an
+  empty *frame* and absence differ (table above); for an array in the compact or
+  fixlen form, a count of `0` and absence differ where the declared `default` is
+  non-empty.
 
 ---
 
@@ -453,8 +456,8 @@ a prefix count vs. a delimiter.)
 
 Why a wrapper sequence and not "the same field id repeated" (protobuf `repeated`):
 only the wrapper can represent an **explicit empty** array — the empty wrapper
-sequence, which a field whose declared `default` is non-empty needs in order to
-override it (§2, §3).
+sequence, which an array needs where it is the held option of a union (§4.2) or the
+last element of another array (§5.1).
 
 ### 5.1 Element identity inside an array wrapper (normative)
 
@@ -530,9 +533,9 @@ target does. An **interior** default element is indistinguishable from an absent
 (§2) — by design, and lossless against the default-initialised destination required
 above — but it can never be the one that fixes the length. An array with **no
 element at all** is the empty array; the wrapper sequence is then **omitted** by the
-≠-default rule of §2 — unless the field's declared `default` is non-empty, or the
-array is the held option of a union (§4.2), where the empty wrapper is retained as
-the explicit-empty form.
+≠-default rule of §2 — unless the array is the held option of a union (§4.2) or the
+last element of another array, where the empty wrapper is retained as the
+explicit-empty form.
 
 ### 5.2 The cases
 
@@ -655,8 +658,15 @@ One consequence of a union holding one option (§4.2): a union option of type
 `string`, `blob` or `array` declares no non-empty `default`, and the schema rejects
 one that does.
 
-Deliberately left for later (cheap to add): deep `default`-value validation for
-composite-element arrays (currently a generic array bounded by `count`).
+**An array in the wrapper form declares no `default` (normative).** An array whose
+elements are `string`, `blob`, `struct`, `union` or `array` (§5) **MUST NOT** carry the
+`default` key, not even an empty one, and a generator **MUST** refuse a schema that
+does. Its default is always the empty array. The application sets such elements after
+construction. Arrays in the compact and fixlen forms (§3) are not affected.
+
+*(Rationale: such a default would be a list of strings, records or nested lists, which
+every target would have to build at construction and compare element by element on every
+encode. Refusing it is better than dropping the value silently.)*
 
 ---
 
