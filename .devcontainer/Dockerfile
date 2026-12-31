@@ -15,10 +15,9 @@
 #     -v gh-config:/root/.config/gh \
 #     claude-code
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
-ARG NODE_MAJOR=22
 
 # Install base tooling, Node.js, and the GitHub CLI.
 RUN apt-get update \
@@ -27,7 +26,7 @@ RUN apt-get update \
         curl \
         git \
         gnupg \
-    && curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
+    && curl -fsSL "https://deb.nodesource.com/setup_lts.x" | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && mkdir -p -m 755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
