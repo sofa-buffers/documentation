@@ -410,10 +410,10 @@ the **format** bounds the count, the **schema** bounds the array. A decoder ther
    consulted (§4.8, §5.2.2);
 4. if the subtype is fixed-width but **contradicts** the declared element type, **skips**
    the field per MESSAGE_SPEC §7.3 — `element_count × element_length` bytes — leaving the
-   declared field at its default. The schema `count` **MUST NOT** be applied: the field was
+   declared field at its default. The schema `maxcount` **MUST NOT** be applied: the field was
    never this array's value, so its element count is not this array's count;
-5. otherwise applies the **schema** `count` bound (MESSAGE_SPEC §7.1): an `element_count`
-   above the declared `count` is `INVALID`.
+5. otherwise applies the **schema** `maxcount` bound (MESSAGE_SPEC §7.1): an `element_count`
+   above the declared `maxcount` is `INVALID`.
 
 **Steps 3 and 4 are different verdicts on different questions, and their order is
 normative.** Step 3 is a **format** violation: §4.8 admits no fixlen array of `string` or
@@ -430,7 +430,7 @@ conformant decoder has already read both words before it can act either way.
 Two consequences, both **intended**:
 
 * A message ending **between** the two words is `INCOMPLETE`, not `INVALID`, even when the
-  `element_count` already exceeds the schema `count` — the decoder cannot yet know whether
+  `element_count` already exceeds the schema `maxcount` — the decoder cannot yet know whether
   this is the field it must bound. (§5.2 gives `INVALID` only to bytes malformed
   *regardless of what follows*; these are not.)
 * The **format** ceiling still fires on the count word whatever the subtype turns out to
@@ -742,7 +742,7 @@ This list is referenced from everywhere else in this document; it is not restate
 | a fixlen **array** whose `fixlen_word` subtype is not `fp32`/`fp64` | §4.8, §4.8.1 |
 | nesting past `MAX_DEPTH` | §4.9 |
 | a sequence-end marker with no open sequence | §4.9 |
-| an element count above the declared schema `count` | MESSAGE_SPEC §7.1 |
+| an element count above the declared schema `maxcount` | MESSAGE_SPEC §7.1 |
 | an invalid-UTF-8 `string` payload **that is read**, with the strict check enabled | §6.4 |
 | a field whose **wire type this build does not carry** — on a reduced profile only | §6.2.2 |
 
@@ -1184,7 +1184,7 @@ changes the **number** in that comparison; it does not exempt any header from fa
 
 #### 6.2.1 Receiver-side technical limits (normative)
 
-A field whose schema declares no bound (`maxlen`/`count` omitted — MESSAGE_SPEC §7.2) is
+A field whose schema declares no bound (`maxlen`/`maxcount` omitted — MESSAGE_SPEC §7.2) is
 **unbounded**: the *message* declares no ceiling for it. That would let the **sender**
 dictate the **receiver's** allocation, so every receiver **MUST** carry generic maximum
 limits:
@@ -1394,7 +1394,7 @@ channel. Either way it **MUST NOT** be reported as `InvalidMessage`.
 
 | the value | who knows | code |
 |---|---|---|
-| exceeds a bound the **schema** declares — `count`, `maxlen`, a declared integer width | generated code (MESSAGE_SPEC §7.1) | `InvalidMessage` |
+| exceeds a bound the **schema** declares — `maxcount`, `maxlen`, a declared integer width | generated code (MESSAGE_SPEC §7.1) | `InvalidMessage` |
 | exceeds a **configured receiver cap** on a schema-unbounded field (§6.2.1) | generated code | `LimitExceeded` |
 | broke neither, but does not fit the **destination the caller handed over** (§6.6.3) | the codec | `InvalidArgument` |
 

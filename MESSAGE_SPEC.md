@@ -57,12 +57,12 @@ header and marker bytes are never spelled out here — that's CORELIB_PLAN's job
 validity bound** on string/blob byte length — §7).
 
 **Not reaching the wire is not the same as not binding it.** Three things are
-unencoded but binding: an array's `count` (§3), a `string`/`blob`'s `maxlen`, and an
+unencoded but binding: an array's `maxcount` (§3), a `string`/`blob`'s `maxlen`, and an
 integer scalar's declared **width** — the integer scalars share one unsigned/signed
 wire type regardless of width (table above), so the width is not encoded, but it
 still constrains what is valid. A wire value outside the declared width's range — a
 `u8` carrying > 255, an `i16` outside −32768 .. 32767 — is malformed input, exactly
-as an over-`maxlen` string or an over-`count` element count is, and **MUST** be
+as an over-`maxlen` string or an over-`maxcount` element count is, and **MUST** be
 reported `INVALID` (§7.1). Because over-width is rejected, native-width storage is
 always sufficient — the receiver never has to hold a value wider than the field's
 declared type, which is the sense in which the width is also a *storage* fact.
@@ -187,7 +187,7 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
   equals the field's declared `default`**: for a `struct`, the value whose every
   child equals its own declared default; for a `union`, `default_id` held at that
   option's default (§4.2); for an array, the declared `default` (the empty
-  collection when none is declared), compared element-wise — `count` is a capacity,
+  collection when none is declared), compared element-wise — `maxcount` is a capacity,
   not a length, so nothing is padded to it (§3). Absence reconstructs exactly this
   default (init rule above), so the omission is value-preserving by construction —
   and it is the same test §3 applies to a compact scalar array, so the two array
@@ -290,7 +290,7 @@ A **message-layer** rule; the wire spec is deliberately unaware of it (CORELIB_P
   empty array and an empty sequence (CORELIB_PLAN §4.7, §4.9), so for an array
   field: *absent* → reconstructed as the declared default (which may be non-empty,
   e.g. `default: [3, 4]`); *explicit empty* → the empty collection, overriding that
-  default. This holds for **every** array: a declared `count` bounds how many
+  default. This holds for **every** array: a declared `maxcount` bounds how many
   elements may be carried, it does not give the array a minimum length (§3). When
   the field's `default` **is** the empty collection the two denote the **same
   value**; the wire forms are interchangeable and the **canonical** one is *absent*
@@ -332,12 +332,12 @@ which is what keeps them compact:
 types — they already lower to a single signed/unsigned int — so there is **no new
 wire form** for them; only the schema must permit them as element types.
 
-**`count` is a capacity, not a length (normative).** A field declared `count: N`
+**`maxcount` is a capacity, not a length (normative).** A field declared `maxcount: N`
 may carry **`0 .. N` elements**; `N` is the maximum, and the schema contract
-defines it as exactly that (*"Capacity (maximum element count) … the wire may
-carry 0 .. count elements"* — the generator's `sofabuffers-schema-v1.json`). It
+defines it as exactly that (*"Maximum number of elements of this array … The array
+holds 0 .. maxcount elements"* — the generator's `sofabuffers-schema-v1.json`). It
 **never appears on the wire**: it exists so a heap-less target can pre-size a
-buffer, and so an over-long array is invalid. `count` is **optional**, exactly like
+buffer, and so an over-long array is invalid. `maxcount` is **optional**, exactly like
 `maxlen` — omitting it declares a dynamic/unbounded array (§7.2); the two differ
 only in whether that bound exists.
 
@@ -346,7 +346,7 @@ only in whether that bound exists.
 **exactly the `M` elements the wire carries** — the same value on a pre-sized target
 and on a growable one; a target pre-sized to `N` leaves the slots at `[M, N)` at
 their element default and reports a length of `M`. There is **no fill-to-`N`**:
-`M = 3` in a `count: 5` array is a three-element array, and a `count` is not a
+`M = 3` in a `maxcount: 5` array is a three-element array, and a `maxcount` is not a
 promise that five elements exist. `M = 0` is a valid array — the **explicit empty
 array**, the explicit-empty form of §2; its exact wire form (including why an empty
 fixlen array still carries its `fixlen_word`) is byte-level encoding and lives in
@@ -480,7 +480,7 @@ Consequences:
   per-element headers — and since composite elements are already framed, the growth
   is modest.
 - Array length is bounded by `ID_MAX` (INT32_MAX), the same range as the schema
-  `count`.
+  `maxcount`.
 
 The wrapper sequence carries the array field's own `id` in its parent scope;
 whether the field appears at all is the ≠-default test of §2.
@@ -506,11 +506,11 @@ that skipping/nesting stays within `MAX_DEPTH = 255`.)
   index as absent: that presence is what fixes the length, which is precisely why an
   all-default **element** there keeps its frame while an all-default **field** never
   does (§2). This holds for **every** wrapper array, with or without a schema
-  `count`: `count` is a capacity, never a length (§3), so it can never restore an
+  `maxcount`: `maxcount` is a capacity, never a length (§3), so it can never restore an
   elided tail.
 
 Before applying a wrapper array a decoder **MUST** initialise every destination slot
-to its element default — a target pre-sized to the schema `count`/`maxlen` on
+to its element default — a target pre-sized to the schema `maxcount`/`maxlen` on
 heap-less profiles, or a fresh buffer sized to the transmission — then write each
 present
 element at `dest[id]`, leaving absent ids at their default. Where the destination
@@ -521,7 +521,7 @@ application's part of that contract.
 carries no length field, so the highest index is what fixes it — exactly, because
 that element is never elided; dropping it would shorten the array, and
 `[s, default]` and `[s]` are different values on every target, pre-sized or
-growable. A schema `count: N` does **not** change this: it is a **capacity** (§3),
+growable. A schema `maxcount: N` does **not** change this: it is a **capacity** (§3),
 so it bounds the array (an element id `≥ N` is `INVALID`, §7) and lets a heap-less
 target pre-size, but it never adds elements a decoder did not receive. A target
 pre-sized to `N` therefore reports a length of *highest present id + 1* and leaves
@@ -595,7 +595,7 @@ There is no special case beyond "leaf / scalar-array vs. sequence."
 (a wrapper sequence of two-field structs), so §5.1 applies unchanged: entries are
 delimited by the sequence end rather than a length field, each at its index id, the
 interior is sparse, the last entry is always written, and the entry count is
-*highest present id + 1*. Schema `count` is a **capacity** (§3): a heap target omits
+*highest present id + 1*. Schema `maxcount` is a **capacity** (§3): a heap target omits
 it for an unbounded map; a heap-less target declares it to pre-size, which bounds
 the map at `N` entries without asserting that `N` exist — the unused slots of a
 pre-sized target stay at their all-default value (the natural "empty slot" sentinel
@@ -641,22 +641,22 @@ The schema requires the matching sub-definition per element type
 conditional the schema — but it buys arbitrary composition under one uniform wire
 rule (§5.3).**
 
-Two consequences of `count` being a capacity (§3):
+Two consequences of `maxcount` being a capacity (§3):
 
-- `items.count` is **optional** (like `maxlen`): present → the array is **bounded
-  at `N`**, and heap-less targets pre-size from it; omitted → dynamic/unbounded.
-  Either way it never appears on the wire.
-- the array `default` may be **shorter than, or empty relative to,** `count`
-  (`minItems` dropped; `maxItems ≤ count` kept), so an explicit `default: []` can
+- `maxcount` stands at the array, beside `items`, and is **optional** (like `maxlen`):
+  present → the array is **bounded at `N`**, and heap-less targets pre-size from it;
+  omitted → dynamic/unbounded. Either way it never appears on the wire.
+- the array `default` may be **shorter than, or empty relative to,** `maxcount`
+  (`minItems` dropped; `maxItems ≤ maxcount` kept), so an explicit `default: []` can
   override a non-empty default (§2). A shorter `default` stands for itself — it is
-  not padded to `count`.
+  not padded to `maxcount`.
 
 One consequence of a union holding one option (§4.2): a union option of type
 `string`, `blob` or `array` declares no non-empty `default`, and the schema rejects
 one that does.
 
 Deliberately left for later (cheap to add): deep `default`-value validation for
-composite-element arrays (currently a generic array bounded by `count`).
+composite-element arrays (currently a generic array bounded by `maxcount`).
 
 ---
 
@@ -679,7 +679,7 @@ This document adds only the obligations on **generated code**:
   still assembles across chunk boundaries (CORELIB_PLAN §6.1).
 - **Enforce schema bounds as `INVALID`.** The corelib cannot know the schema, so
   schema-bound violations are detected — and reported — by generated code: a wire
-  element count `M > N` on a `count`-bounded array (§3), a wrapper-array element id
+  element count `M > N` on a `maxcount`-bounded array (§3), a wrapper-array element id
   `≥ N` (§5.1), a `string`/`blob` whose wire byte length exceeds its schema
   `maxlen` (§1), or an **integer scalar whose wire value exceeds its declared
   width** — including an `enum` or a `bitfield`, each bounded by the width its
@@ -691,7 +691,7 @@ This document adds only the obligations on **generated code**:
 
 ### 7.1 A declared bound binds every target (normative)
 
-A schema `count: N` on an array, a `maxlen: L` on a `string`/`blob`, the **declared
+A schema `maxcount: N` on an array, a `maxlen: L` on a `string`/`blob`, the **declared
 width** of an integer scalar (`u8`…`u64`, `i8`…`i64` — §1), and the **declared
 width** an `enum` or a `bitfield` implies (§1) are **wire-validity
 bounds**, not sizing hints. They bind **every implementation, regardless of its
@@ -710,12 +710,12 @@ on which messages are valid.
 
 *(Rationale: a bound that only heap-less profiles honour is not a contract — it makes
 the same bytes valid on one implementation and invalid on another, which is precisely
-the silent interop failure a shared wire format exists to prevent. `count` already
+the silent interop failure a shared wire format exists to prevent. `maxcount` already
 binds every target for the analogous reason: §3, §5.1.)*
 
 ### 7.2 Omitting a bound declares an unbounded field (normative)
 
-A `string`/`blob` without `maxlen`, or an array without `count`, is **unbounded**: the
+A `string`/`blob` without `maxlen`, or an array without `maxcount`, is **unbounded**: the
 receiver **MUST** materialize as much as the received message specifies. An unbounded
 field has no schema bound to violate, so its length alone can never yield `INVALID` —
 the format-wide ceilings of CORELIB_PLAN §6.2 still apply.
@@ -758,7 +758,7 @@ wrong declared type is.
 
 **Against a schema bound, this clause wins.** For a **fixlen array** the element count
 sits on the wire *before* the element subtype (CORELIB_PLAN §4.8), so a decoder that
-enforced its schema `count` (§7.1) as it read the count word would reject a field this
+enforced its schema `maxcount` (§7.1) as it read the count word would reject a field this
 clause says to skip — making the verdict depend on the count of a field that is not the
 declared field's value. The subtype is therefore decided first and the schema bound
 applied only to a field that survives it; CORELIB_PLAN §4.8 states the decode order, the
