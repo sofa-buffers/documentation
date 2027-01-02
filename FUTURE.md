@@ -33,7 +33,7 @@ a wrapper sequence with per-element framing — saving the `sequence start` + `0
   + codegen. Pays off for large arrays of small PODs (point clouds, mesh data).
 
 ### B2. Implicit element-count for fixed, always-full arrays
-For a scalar array whose schema `count` is fixed and that is always full (e.g.
+For a scalar array whose schema `maxcount` is fixed and that is always full (e.g.
 `RGB[3]`, `uuid bytes[16]`), the wire could omit `element_count` since both sides
 know it from the schema — saving one byte.
 - **Why deferred:** small win; conflicts with the fixed-count trailing-default
@@ -49,7 +49,7 @@ know it from the schema — saving one byte.
 
 ### C1. Deep default-value validation for composite-element arrays
 For `array of struct/union/array`, the `default` is currently validated loosely
-(a generic array bounded by `count`); the per-scalar range checks only apply to
+(a generic array bounded by `maxcount`); the per-scalar range checks only apply to
 scalar element arrays.
 - **Why deferred:** validating nested struct/union default shapes in JSON Schema is
   very verbose for limited benefit (the generator validates anyway).
